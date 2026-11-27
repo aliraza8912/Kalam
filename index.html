@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kalam</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=DM+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f6f1e7;--panel:#ede6d6;--line:#ddd3c0;--ink:#2b2622;--muted:#7a6f63;--accent:#b8532f;--code:#efe8d9;--k:#9a3b6b;--s:#2f6b4f;--c:#8b8174;--n:#a35a12}
+:root[data-theme=dark]{--bg:#1e1b18;--panel:#27231f;--line:#3a342d;--ink:#ece5d8;--muted:#a09484;--accent:#e08a63;--code:#17140f;--k:#e58bb5;--s:#8fcf9f;--c:#8b8174;--n:#e6a95c}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 'DM Sans',system-ui,sans-serif;display:flex}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+aside{width:260px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:16px 12px;gap:12px}
+.brand{font:500 24px 'Newsreader',serif;padding:0 8px}
+.new{padding:9px 12px;border-radius:10px;border:1px solid var(--line);text-align:left;background:var(--bg)}
+.new:hover{border-color:var(--accent)}
+#list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.item{display:flex;align-items:center;border-radius:8px;padding:7px 8px;color:var(--muted);cursor:pointer}
+.item span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item:hover,.item.on{background:var(--bg);color:var(--ink)}
+.item .del{opacity:0;padding:0 4px}
+.item:hover .del{opacity:1}
+
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+header{display:flex;justify-content:flex-end;gap:4px;padding:10px 16px}
+header button{padding:6px 10px;border-radius:8px;color:var(--muted)}
+header button:hover,header button[aria-pressed=true]{background:var(--panel);color:var(--ink)}
+#menu{display:none;margin-right:auto}
+#scroll{flex:1;overflow:auto}
+#msgs{max-width:720px;margin:0 auto;padding:8px 20px 24px}
+.empty{margin-top:18vh;text-align:center;font:400 34px/1.2 'Newsreader',serif}
+.empty small{display:block;margin-top:10px;font:15px 'DM Sans',sans-serif;color:var(--muted)}
+.msg{margin:22px 0}
+.user{background:var(--panel);border-radius:14px;padding:10px 14px;white-space:pre-wrap;width:fit-content;max-width:90%}
+.user img{display:block;max-width:220px;border-radius:8px;margin-bottom:8px}
+.bot{font:400 17px/1.65 'Newsreader',serif}
+.bot p{margin:0 0 .9em}
+.bot a{color:var(--accent)}
+.bot ul,.bot ol{padding-left:1.3em}
+.bot code{font:13.5px ui-monospace,Menlo,Consolas,monospace;background:var(--code);padding:1px 5px;border-radius:5px}
+.bot pre{position:relative;background:var(--code);border:1px solid var(--line);border-radius:10px;padding:14px;overflow:auto;margin:0 0 1em}
+.bot pre code{background:none;padding:0;line-height:1.55}
+.copy{position:absolute;top:8px;right:8px;font:12px 'DM Sans',sans-serif;color:var(--muted);padding:3px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg)}
+.hljs-keyword,.hljs-tag,.hljs-selector-tag{color:var(--k)}
+.hljs-string,.hljs-attr{color:var(--s)}
+.hljs-comment{color:var(--c);font-style:italic}
+.hljs-number,.hljs-literal,.hljs-built_in{color:var(--n)}
+.hljs-title{color:var(--accent)}
+.dots::after{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);animation:p 1s infinite alternate}
+@keyframes p{to{opacity:.2;transform:scale(.7)}}
+
+footer{padding:0 20px 18px}
+.box{max-width:720px;margin:0 auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:10px 10px 8px}
+.box:focus-within{border-color:var(--accent)}
+textarea{width:100%;border:0;outline:0;resize:none;background:none;color:inherit;font:inherit;max-height:200px;padding:4px 6px}
+.row{display:flex;align-items:center;gap:4px}
+.row .sp{flex:1}
+.tool{padding:6px 10px;border-radius:8px;color:var(--muted)}
+.tool:hover,.tool.on{background:var(--bg);color:var(--ink)}
+.tool.on{color:var(--accent)}
+#send{background:var(--accent);color:#fff;border-radius:10px;padding:6px 14px}
+#send:disabled{opacity:.4;cursor:default}
+#thumbs{display:flex;gap:8px;padding:0 6px}
+#thumbs img{height:52px;border-radius:8px}
+#note{max-width:720px;margin:6px auto 0;color:var(--muted);font-size:13px;min-height:1em}
+
+@media(max-width:760px){
+ aside{position:fixed;inset:0 auto 0 0;z-index:5;transform:translateX(-100%);transition:transform .2s}
+ body.open aside{transform:none}
+ #menu{display:block}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand">Kalam</div>
+  <button class="new" id="new">New chat</button>
+  <div id="list"></div>
+</aside>
+<main>
+  <header>
+    <button id="menu" aria-label="Open chats">Chats</button>
+    <button id="speak" aria-pressed="false" title="Read replies aloud">Read aloud</button>
+    <button id="theme" title="Switch light or dark">Theme</button>
+  </header>
+  <div id="scroll"><div id="msgs"></div></div>
+  <footer>
+    <div class="box">
+      <div id="thumbs"></div>
+      <textarea id="input" rows="1" placeholder="Ask anything, or attach an image"></textarea>
+      <div class="row">
+        <button class="tool" id="attach" title="Attach images">Attach</button>
+        <button class="tool" id="mic" title="Dictate">Dictate</button>
+        <span class="sp"></span>
+        <button id="send">Send</button>
+      </div>
+    </div>
+    <div id="note"></div>
+    <input type="file" id="file" accept="image/*" multiple hidden>
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<script>
+const $ = (s) => document.querySelector(s);
+const input = $('#input'), msgsEl = $('#msgs'), noteEl = $('#note');
+
+// ---------- storage (swap for MySQL-backed API later) ----------
+const load = () => { try { return JSON.parse(localStorage.getItem('kalam.chats')) || []; } catch { return []; } };
+const save = () => { try { localStorage.setItem('kalam.chats', JSON.stringify(chats.map(c => ({ ...c, messages: c.messages.map(({ role, text }) => ({ role, text })) })))); } catch {} };
+let chats = load(), current = chats[0] || null, pending = [], busy = false, speakOn = false;
+
+// ---------- theme ----------
+const root = document.documentElement;
+root.dataset.theme = localStorage.getItem('kalam.theme') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
+$('#theme').onclick = () => { root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('kalam.theme', root.dataset.theme); };
+$('#menu').onclick = () => document.body.classList.toggle('open');
+
+// ---------- rendering ----------
+const md = (t) => DOMPurify.sanitize(marked.parse(t || ''));
+function enhance(el) {
+  el.querySelectorAll('pre code').forEach((code) => {
+    hljs.highlightElement(code);
+    const b = document.createElement('button');
+    b.className = 'copy'; b.textContent = 'Copy';
+    b.onclick = () => { navigator.clipboard.writeText(code.innerText); b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); };
+    code.parentElement.appendChild(b);
+  });
+}
+function renderList() {
+  const list = $('#list'); list.innerHTML = '';
+  chats.forEach((c) => {
+    const d = document.createElement('div'); d.className = 'item' + (c === current ? ' on' : '');
+    d.innerHTML = '<span></span><button class="del" aria-label="Delete chat">×</button>';
+    d.firstChild.textContent = c.title;
+    d.onclick = () => { current = c; document.body.classList.remove('open'); renderList(); renderMsgs(); };
+    d.querySelector('.del').onclick = (e) => { e.stopPropagation(); chats = chats.filter((x) => x !== c); if (current === c) current = chats[0] || null; save(); renderList(); renderMsgs(); };
+    list.appendChild(d);
+  });
+}
+function renderMsgs() {
+  msgsEl.innerHTML = '';
+  if (!current || !current.messages.length) {
+    msgsEl.innerHTML = '<div class="empty">What are you working on?<small>Type, dictate, or attach an image.</small></div>';
+    return;
+  }
+  current.messages.forEach((m) => {
+    const d = document.createElement('div'); d.className = 'msg ' + (m.role === 'user' ? 'user' : 'bot');
+    if (m.role === 'user') {
+      (m.images || []).forEach((i) => { const im = document.createElement('img'); im.src = `data:${i.type};base64,${i.data}`; d.appendChild(im); });
+      d.append(m.text);
+    } else { d.innerHTML = md(m.text); enhance(d); }
+    msgsEl.appendChild(d);
+  });
+  $('#scroll').scrollTop = 1e9;
+}
+function newChat() { current = { id: Date.now(), title: 'New chat', messages: [] }; chats.unshift(current); renderList(); renderMsgs(); input.focus(); }
+$('#new').onclick = () => { document.body.classList.remove('open'); newChat(); };
+
+// ---------- sending ----------
+const toApi = (msgs) => msgs.map((m) => {
+  if (m.role !== 'user' || !m.images?.length) return { role: m.role, content: m.text || '(image not saved)' };
+  return { role: 'user', content: [...m.images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.type, data: i.data } })), { type: 'text', text: m.text || 'Describe this image.' }] };
+});
+async function send() {
+  const text = input.value.trim();
+  if ((!text && !pending.length) || busy) return;
+  if (!current) newChat();
+  current.messages.push({ role: 'user', text, images: pending });
+  if (current.title === 'New chat') current.title = (text || 'Image').slice(0, 40);
+  pending = []; input.value = ''; fit(); thumbs();
+  const reply = { role: 'assistant', text: '' };
+  current.messages.push(reply);
+  renderList(); renderMsgs();
+  const el = msgsEl.lastElementChild; el.classList.add('dots');
+  busy = true; $('#send').disabled = true;
+  let queued = false;
+  const paint = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; el.innerHTML = md(reply.text); $('#scroll').scrollTop = 1e9; }); };
+  try {
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: toApi(current.messages.slice(0, -1)) }) });
+    if (!r.ok) {
+      const error = await r.json().catch(() => null);
+      throw new Error(error?.error || 'Server returned ' + r.status);
+    }
+    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 2);
+        if (!line.startsWith('data: ')) continue;
+        const ev = JSON.parse(line.slice(6));
+        if (ev.t === 'text') { el.classList.remove('dots'); reply.text += ev.v; paint(); }
+        else if (ev.t === 'error') throw new Error(ev.v);
+      }
+    }
+  } catch (e) { reply.text += (reply.text ? '\n\n' : '') + '**Couldn’t get a reply.** ' + e.message; }
+  el.classList.remove('dots'); el.innerHTML = md(reply.text); enhance(el);
+  busy = false; $('#send').disabled = false; save();
+  if (speakOn) say(reply.text);
+}
+$('#send').onclick = send;
+input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+const fit = () => { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; };
+input.addEventListener('input', fit);
+
+// ---------- images ----------
+function thumbs() { $('#thumbs').innerHTML = pending.map((i) => `<img src="data:${i.type};base64,${i.data}">`).join(''); }
+$('#attach').onclick = () => $('#file').click();
+$('#file').onchange = (e) => {
+  [...e.target.files].forEach((f) => {
+    if (f.size > 5 * 1024 * 1024) { noteEl.textContent = f.name + ' is over 5 MB. Choose a smaller image.'; return; }
+    noteEl.textContent = '';
+    const fr = new FileReader();
+    fr.onload = () => { pending.push({ type: f.type, data: fr.result.split(',')[1] }); thumbs(); };
+    fr.readAsDataURL(f);
+  });
+  e.target.value = '';
+};
+
+// ---------- voice ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SR) $('#mic').hidden = true;
+else {
+  const rec = new SR(); rec.interimResults = true; rec.lang = navigator.language || 'en-US';
+  let base = '', on = false;
+  $('#mic').onclick = () => { if (on) return rec.stop(); base = input.value; rec.start(); };
+  rec.onstart = () => { on = true; $('#mic').classList.add('on'); };
+  rec.onend = () => { on = false; $('#mic').classList.remove('on'); };
+  rec.onerror = (e) => { noteEl.textContent = 'Microphone problem: ' + e.error; };
+  rec.onresult = (e) => { input.value = (base + ' ' + [...e.results].map((r) => r[0].transcript).join('')).trim(); fit(); };
+}
+function say(text) {
+  speechSynthesis.cancel();
+  const plain = text.replace(/```[\s\S]*?```/g, ' code block. ').replace(/[*_`#>]/g, '');
+  speechSynthesis.speak(new SpeechSynthesisUtterance(plain));
+}
+$('#speak').onclick = (e) => { speakOn = !speakOn; e.currentTarget.setAttribute('aria-pressed', speakOn); if (!speakOn) speechSynthesis.cancel(); };
+
+renderList(); renderMsgs();
+</script>
+</body>
+</html>
