@@ -15,6 +15,15 @@ html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 'DM Sans',system-ui,sans-serif;display:flex}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#auth{position:fixed;inset:0;z-index:10;display:grid;place-items:center;background:var(--bg);padding:24px}
+#auth[hidden]{display:none}
+.auth-card{width:min(420px,100%);padding:28px;background:var(--panel);border:1px solid var(--line);border-radius:18px}
+.auth-card h1{font:500 32px 'Newsreader',serif;margin:0 0 6px}
+.auth-card p{color:var(--muted)}
+.auth-card input{width:100%;margin:6px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+.auth-card form button{width:100%;margin-top:10px;padding:10px;border-radius:10px;background:var(--accent);color:white}
+#authToggle{margin-top:12px;color:var(--accent)}
+#authError{min-height:1.5em;margin-bottom:0;color:var(--accent)}
 
 aside{width:260px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:16px 12px;gap:12px}
 .brand{font:500 24px 'Newsreader',serif;padding:0 8px}
@@ -32,6 +41,7 @@ header{display:flex;justify-content:flex-end;gap:4px;padding:10px 16px}
 header button{padding:6px 10px;border-radius:8px;color:var(--muted)}
 header button:hover,header button[aria-pressed=true]{background:var(--panel);color:var(--ink)}
 #menu{display:none;margin-right:auto}
+#logout{color:var(--muted)}
 #scroll{flex:1;overflow:auto}
 #msgs{max-width:720px;margin:0 auto;padding:8px 20px 24px}
 .empty{margin-top:18vh;text-align:center;font:400 34px/1.2 'Newsreader',serif}
@@ -79,6 +89,19 @@ textarea{width:100%;border:0;outline:0;resize:none;background:none;color:inherit
 </style>
 </head>
 <body>
+<section id="auth" hidden>
+  <div class="auth-card">
+    <h1>Kalam</h1>
+    <p id="authTitle">Sign in to your account</p>
+    <form id="authForm">
+      <input id="authEmail" type="email" placeholder="Email" autocomplete="username" required>
+      <input id="authPassword" type="password" placeholder="Password" autocomplete="current-password" minlength="8" required>
+      <button id="authSubmit" type="submit">Sign in</button>
+    </form>
+    <button id="authToggle" type="button">Create an account</button>
+    <p id="authError" role="alert"></p>
+  </div>
+</section>
 <aside>
   <div class="brand">Kalam</div>
   <button class="new" id="new">New chat</button>
@@ -89,6 +112,7 @@ textarea{width:100%;border:0;outline:0;resize:none;background:none;color:inherit
     <button id="menu" aria-label="Open chats">Chats</button>
     <button id="speak" aria-pressed="false" title="Read replies aloud">Read aloud</button>
     <button id="theme" title="Switch light or dark">Theme</button>
+    <button id="logout" title="Sign out">Sign out</button>
   </header>
   <div id="scroll"><div id="msgs"></div></div>
   <footer>
@@ -97,6 +121,7 @@ textarea{width:100%;border:0;outline:0;resize:none;background:none;color:inherit
       <textarea id="input" rows="1" placeholder="Ask anything, or attach an image"></textarea>
       <div class="row">
         <button class="tool" id="attach" title="Attach images">Attach</button>
+        <button class="tool" id="videoAttach" title="Attach a video up to 2 minutes">Video</button>
         <button class="tool" id="mic" title="Dictate">Dictate</button>
         <span class="sp"></span>
         <button id="send">Send</button>
@@ -104,6 +129,7 @@ textarea{width:100%;border:0;outline:0;resize:none;background:none;color:inherit
     </div>
     <div id="note"></div>
     <input type="file" id="file" accept="image/*" multiple hidden>
+    <input type="file" id="videoFile" accept="video/*" hidden>
   </footer>
 </main>
 
@@ -114,10 +140,67 @@ textarea{width:100%;border:0;outline:0;resize:none;background:none;color:inherit
 const $ = (s) => document.querySelector(s);
 const input = $('#input'), msgsEl = $('#msgs'), noteEl = $('#note');
 
-// ---------- storage (swap for MySQL-backed API later) ----------
-const load = () => { try { return JSON.parse(localStorage.getItem('kalam.chats')) || []; } catch { return []; } };
-const save = () => { try { localStorage.setItem('kalam.chats', JSON.stringify(chats.map(c => ({ ...c, messages: c.messages.map(({ role, text }) => ({ role, text })) })))); } catch {} };
-let chats = load(), current = chats[0] || null, pending = [], busy = false, speakOn = false;
+let chats = [], current = null, pending = [], pendingTranscript = '', busy = false, speakOn = false;
+let authMode = 'login';
+
+async function apiFetch(url, options = {}) {
+  const headers = { ...options.headers };
+  if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+  const response = await fetch(url, { ...options, headers, credentials: 'same-origin' });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.error || `Server returned ${response.status}`);
+  }
+  return response;
+}
+
+function showAuth(message = '') {
+  $('#auth').hidden = false;
+  $('#authError').textContent = message;
+}
+
+function updateAuthMode() {
+  const registering = authMode === 'register';
+  $('#authTitle').textContent = registering ? 'Create your account' : 'Sign in to your account';
+  $('#authSubmit').textContent = registering ? 'Create account' : 'Sign in';
+  $('#authToggle').textContent = registering ? 'Already have an account? Sign in' : 'Create an account';
+  $('#authPassword').autocomplete = registering ? 'new-password' : 'current-password';
+}
+
+$('#authToggle').onclick = () => {
+  authMode = authMode === 'login' ? 'register' : 'login';
+  $('#authError').textContent = '';
+  updateAuthMode();
+};
+$('#authForm').onsubmit = async (event) => {
+  event.preventDefault();
+  $('#authError').textContent = '';
+  const action = authMode === 'register' ? 'register' : 'login';
+  try {
+    await apiFetch(`/api/auth/${action}`, {
+      method: 'POST',
+      body: JSON.stringify({ email: $('#authEmail').value, password: $('#authPassword').value }),
+    });
+    $('#auth').hidden = true;
+    $('#authPassword').value = '';
+    await loadChats();
+  } catch (error) {
+    showAuth(error.message);
+  }
+};
+
+$('#logout').onclick = async () => {
+  try {
+    await apiFetch('/api/auth/logout', { method: 'POST' });
+    chats = []; current = null;
+    pending = []; pendingTranscript = ''; input.value = '';
+    thumbs();
+    renderList(); renderMsgs();
+    showAuth();
+  } catch (error) {
+    noteEl.textContent = error.message;
+  }
+};
 
 // ---------- theme ----------
 const root = document.documentElement;
@@ -139,13 +222,38 @@ function enhance(el) {
 function renderList() {
   const list = $('#list'); list.innerHTML = '';
   chats.forEach((c) => {
-    const d = document.createElement('div'); d.className = 'item' + (c === current ? ' on' : '');
+    const d = document.createElement('div'); d.className = 'item' + (c.id === current?.id ? ' on' : '');
     d.innerHTML = '<span></span><button class="del" aria-label="Delete chat">×</button>';
     d.firstChild.textContent = c.title;
-    d.onclick = () => { current = c; document.body.classList.remove('open'); renderList(); renderMsgs(); };
-    d.querySelector('.del').onclick = (e) => { e.stopPropagation(); chats = chats.filter((x) => x !== c); if (current === c) current = chats[0] || null; save(); renderList(); renderMsgs(); };
+    d.onclick = () => openChat(c).catch((error) => { noteEl.textContent = error.message; });
+    d.querySelector('.del').onclick = (event) => {
+      event.stopPropagation();
+      deleteChat(c).catch((error) => { noteEl.textContent = error.message; });
+    };
     list.appendChild(d);
   });
+}
+async function loadChats() {
+  const response = await apiFetch('/api/chats');
+  chats = await response.json();
+  renderList();
+  if (chats.length) await openChat(chats[0]);
+  else { current = null; renderMsgs(); }
+}
+async function openChat(chat) {
+  const response = await apiFetch(`/api/chats/${encodeURIComponent(chat.id)}/messages`);
+  current = { ...chat, messages: await response.json() };
+  document.body.classList.remove('open');
+  renderList(); renderMsgs();
+}
+async function deleteChat(chat) {
+  await apiFetch(`/api/chats/${encodeURIComponent(chat.id)}`, { method: 'DELETE' });
+  chats = chats.filter((item) => item.id !== chat.id);
+  if (current?.id === chat.id) {
+    current = null;
+    if (chats.length) await openChat(chats[0]);
+  }
+  renderList(); renderMsgs();
 }
 function renderMsgs() {
   msgsEl.innerHTML = '';
@@ -163,21 +271,48 @@ function renderMsgs() {
   });
   $('#scroll').scrollTop = 1e9;
 }
-function newChat() { current = { id: Date.now(), title: 'New chat', messages: [] }; chats.unshift(current); renderList(); renderMsgs(); input.focus(); }
-$('#new').onclick = () => { document.body.classList.remove('open'); newChat(); };
+async function newChat() {
+  const response = await apiFetch('/api/chats', {
+    method: 'POST',
+    body: JSON.stringify({ title: 'New chat' }),
+  });
+  current = { ...await response.json(), messages: [] };
+  chats.unshift(current);
+  renderList(); renderMsgs(); input.focus();
+}
+$('#new').onclick = () => {
+  document.body.classList.remove('open');
+  newChat().catch((error) => { noteEl.textContent = error.message; });
+};
 
 // ---------- sending ----------
 const toApi = (msgs) => msgs.map((m) => {
   if (m.role !== 'user' || !m.images?.length) return { role: m.role, content: m.text || '(image not saved)' };
-  return { role: 'user', content: [...m.images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.type, data: i.data } })), { type: 'text', text: m.text || 'Describe this image.' }] };
+  const images = m.images.flatMap((image) => [
+    ...(Number.isFinite(image.at) ? [{ type: 'text', text: `Video frame at ${image.at.toFixed(1)} seconds:` }] : []),
+    { type: 'image', source: { type: 'base64', media_type: image.type, data: image.data } },
+  ]);
+  return { role: 'user', content: [...images, { type: 'text', text: m.text || 'Analyze the attached video frames.' }] };
 });
 async function send() {
   const text = input.value.trim();
-  if ((!text && !pending.length) || busy) return;
-  if (!current) newChat();
-  current.messages.push({ role: 'user', text, images: pending });
-  if (current.title === 'New chat') current.title = (text || 'Image').slice(0, 40);
-  pending = []; input.value = ''; fit(); thumbs();
+  if ((!text && !pending.length && !pendingTranscript) || busy) return;
+  if (!current) await newChat();
+  const attachedImages = pending;
+  const fullText = pendingTranscript
+    ? `${text}${text ? '\n\n' : ''}Video audio transcript:\n${pendingTranscript}`
+    : text || (attachedImages.length ? 'Analyze the attached video frames.' : '');
+  current.messages.push({ role: 'user', text: fullText, images: attachedImages });
+  if (current.title === 'New chat') {
+    current.title = (text || (attachedImages.length ? 'Video or image' : 'Chat')).slice(0, 40);
+    await apiFetch(`/api/chats/${encodeURIComponent(current.id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title: current.title }),
+    });
+    const listItem = chats.find((chat) => chat.id === current.id);
+    if (listItem) listItem.title = current.title;
+  }
+  pending = []; pendingTranscript = ''; input.value = ''; fit(); thumbs();
   const reply = { role: 'assistant', text: '' };
   current.messages.push(reply);
   renderList(); renderMsgs();
@@ -186,11 +321,10 @@ async function send() {
   let queued = false;
   const paint = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; el.innerHTML = md(reply.text); $('#scroll').scrollTop = 1e9; }); };
   try {
-    const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: toApi(current.messages.slice(0, -1)) }) });
-    if (!r.ok) {
-      const error = await r.json().catch(() => null);
-      throw new Error(error?.error || 'Server returned ' + r.status);
-    }
+    const r = await apiFetch('/api/chat', {
+      method: 'POST',
+      body: JSON.stringify({ chatId: current.id, messages: toApi(current.messages.slice(0, -1)) }),
+    });
     const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
     for (;;) {
       const { done, value } = await reader.read(); if (done) break;
@@ -204,13 +338,19 @@ async function send() {
         else if (ev.t === 'error') throw new Error(ev.v);
       }
     }
-  } catch (e) { reply.text += (reply.text ? '\n\n' : '') + '**Couldn’t get a reply.** ' + e.message; }
+  } catch (e) {
+    reply.text += (reply.text ? '\n\n' : '') + '**Couldn’t get a reply.** ' + e.message;
+  }
   el.classList.remove('dots'); el.innerHTML = md(reply.text); enhance(el);
-  busy = false; $('#send').disabled = false; save();
+  busy = false; $('#send').disabled = false;
+  const listItem = chats.find((chat) => chat.id === current?.id);
+  if (listItem) listItem.updated_at = new Date().toISOString();
+  chats.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+  renderList();
   if (speakOn) say(reply.text);
 }
-$('#send').onclick = send;
-input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+$('#send').onclick = () => send().catch((error) => { noteEl.textContent = error.message; });
+input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#send').click(); } });
 const fit = () => { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; };
 input.addEventListener('input', fit);
 
@@ -227,6 +367,127 @@ $('#file').onchange = (e) => {
   });
   e.target.value = '';
 };
+
+// ---------- video ----------
+const MAX_VIDEO_SECONDS = 120, FRAME_INTERVAL_SECONDS = 2, MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+$('#videoAttach').onclick = () => $('#videoFile').click();
+$('#videoFile').onchange = (event) => {
+  const [file] = event.target.files;
+  event.target.value = '';
+  if (file) processVideo(file).catch((error) => { noteEl.textContent = error.message; });
+};
+
+async function blobToBase64(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+async function captureFrame(video, canvas) {
+  const scale = Math.min(1, 768 / video.videoWidth, 768 / video.videoHeight);
+  canvas.width = Math.round(video.videoWidth * scale);
+  canvas.height = Math.round(video.videoHeight * scale);
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.65));
+  if (!blob) throw new Error('Could not capture a video frame.');
+  return { type: 'image/jpeg', data: await blobToBase64(blob) };
+}
+
+async function processVideo(file) {
+  if (!file.type.startsWith('video/')) throw new Error('Choose a video file.');
+  if (file.size > MAX_VIDEO_BYTES) throw new Error('Video must be 50 MB or smaller.');
+  noteEl.textContent = 'Loading video…';
+
+  const url = URL.createObjectURL(file);
+  const video = document.createElement('video');
+  video.preload = 'auto'; video.playsInline = true; video.volume = 0.1;
+  const metadata = new Promise((resolve, reject) => {
+    video.onloadedmetadata = resolve;
+    video.onerror = () => reject(new Error('Could not read this video file.'));
+  });
+  video.src = url;
+  let recorder, audioBlobPromise, stream, frameError;
+  try {
+    await metadata;
+    if (!Number.isFinite(video.duration) || video.duration <= 0) throw new Error('Video duration could not be read.');
+    if (video.duration > MAX_VIDEO_SECONDS) throw new Error('Video must be 120 seconds or shorter.');
+
+    const frames = [], sampleJobs = [], frameJobs = [], canvas = document.createElement('canvas');
+    let nextFrame = 0;
+    stream = video.captureStream?.();
+    const sample = async (time) => {
+      frames.push({ ...await captureFrame(video, canvas), at: time });
+    };
+    const ended = new Promise((resolve, reject) => {
+      video.addEventListener('ended', resolve, { once: true });
+      video.addEventListener('error', () => reject(new Error('Video playback failed.')), { once: true });
+    });
+    if (video.requestVideoFrameCallback) {
+      const onFrame = (_now, metadata) => {
+        if (metadata.mediaTime >= nextFrame && frames.length < 60) {
+          nextFrame = metadata.mediaTime + FRAME_INTERVAL_SECONDS;
+          frameJobs.push(sample(metadata.mediaTime).catch((error) => { frameError = error; }));
+        }
+        if (!video.ended) video.requestVideoFrameCallback(onFrame);
+      };
+      video.requestVideoFrameCallback(onFrame);
+    } else {
+      video.addEventListener('timeupdate', () => {
+        if (video.currentTime >= nextFrame && frames.length < 60) {
+          nextFrame = video.currentTime + FRAME_INTERVAL_SECONDS;
+          sampleJobs.push(sample(video.currentTime).catch((error) => { frameError = error; }));
+        }
+      });
+    }
+    await video.play();
+    const audioTracks = stream?.getAudioTracks() || [];
+    if (audioTracks.length && window.MediaRecorder) {
+      const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+        .find((type) => MediaRecorder.isTypeSupported(type));
+      if (mimeType) {
+        const chunks = [];
+        recorder = new MediaRecorder(new MediaStream(audioTracks), { mimeType });
+        audioBlobPromise = new Promise((resolve, reject) => {
+          recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+          recorder.onerror = () => reject(new Error('Could not record the video audio track.'));
+          recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
+        });
+        recorder.start(500);
+      }
+    }
+    await ended;
+    await Promise.all([...sampleJobs, ...frameJobs]);
+    if (frameError) throw frameError;
+    if (!frames.length) throw new Error('Could not sample any frames from this video.');
+    if (recorder?.state === 'recording') recorder.stop();
+    pending.push(...frames);
+    thumbs();
+    if (audioBlobPromise) {
+      noteEl.textContent = 'Transcribing video audio…';
+      const audio = await audioBlobPromise;
+      if (audio.size > 15 * 1024 * 1024) throw new Error('Extracted audio is too large to transcribe.');
+      if (audio.size) {
+        const response = await apiFetch('/api/transcribe', {
+          method: 'POST',
+          body: JSON.stringify({ audio: { mime_type: audio.type, data: await blobToBase64(audio) } }),
+        });
+        pendingTranscript = (await response.json()).transcript;
+      }
+    } else {
+      noteEl.textContent = 'Frames attached. This browser could not capture an audio track.';
+      return;
+    }
+    noteEl.textContent = `${frames.length} frames attached${pendingTranscript ? '; audio transcribed' : ''}.`;
+  } finally {
+    if (recorder?.state === 'recording') recorder.stop();
+    video.pause(); video.removeAttribute('src'); video.load();
+    URL.revokeObjectURL(url);
+    if (stream) stream.getTracks().forEach((track) => track.stop());
+  }
+}
 
 // ---------- voice ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -247,7 +508,14 @@ function say(text) {
 }
 $('#speak').onclick = (e) => { speakOn = !speakOn; e.currentTarget.setAttribute('aria-pressed', speakOn); if (!speakOn) speechSynthesis.cancel(); };
 
-renderList(); renderMsgs();
+updateAuthMode();
+fetch('/api/auth/me', { credentials: 'same-origin' })
+  .then((response) => response.json())
+  .then((result) => {
+    if (!result.user) showAuth();
+    else { $('#auth').hidden = true; return loadChats(); }
+  })
+  .catch((error) => showAuth(error.message));
 </script>
 </body>
 </html>
